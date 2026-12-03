@@ -164,13 +164,43 @@ export async function verifyAndAdmitTicket(
   alreadyAdmitted?: boolean;
   message: string;
 }> {
-  const cleanQuery = ticketQueryStr.trim();
+  let cleanQuery = ticketQueryStr.trim();
   if (!cleanQuery) {
     return { success: false, message: 'Please enter or scan a valid Ticket ID, Reg No, or QR Code.' };
   }
 
+  // Extract best identifier if raw QR JSON payload was passed directly
+  const extraSearchKeys: string[] = [];
+  try {
+    if (cleanQuery.startsWith('{') && cleanQuery.endsWith('}')) {
+      const parsed = JSON.parse(cleanQuery) as Record<string, unknown>;
+      const candidates = [
+        parsed.reg,
+        parsed.regNumber,
+        parsed.email,
+        parsed.usr,
+        parsed.code,
+        parsed.ticketId,
+        parsed.tId,
+        parsed.id,
+        parsed.auth,
+      ]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim())
+        .filter((v) => v !== '.' && v.toUpperCase() !== 'VERIFIED' && v.toUpperCase() !== 'SAMVITYA-VERIFIED');
+
+      if (candidates.length > 0) {
+        cleanQuery = candidates[0];
+        extraSearchKeys.push(...candidates.slice(1));
+      }
+    }
+  } catch {}
+
   const cleanUpper = cleanQuery.toUpperCase();
   const cleanLower = cleanQuery.toLowerCase();
+  const allQueryKeys = [cleanQuery, ...extraSearchKeys];
+  const allUpperKeys = new Set(allQueryKeys.map((k) => k.toUpperCase()));
+  const allLowerKeys = new Set(allQueryKeys.map((k) => k.toLowerCase()));
 
   try {
     const ticketsCol = collection(db, GTA6_TICKETS_COLLECTION);
@@ -243,7 +273,7 @@ export async function verifyAndAdmitTicket(
         .map((v) => v.trim());
 
       return candidates.some(
-        (c) => c === cleanQuery || c.toUpperCase() === cleanUpper || c.toLowerCase() === cleanLower
+        (c) => allQueryKeys.includes(c) || allUpperKeys.has(c.toUpperCase()) || allLowerKeys.has(c.toLowerCase())
       );
     });
 

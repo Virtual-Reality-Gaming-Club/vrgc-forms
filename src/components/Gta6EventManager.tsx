@@ -4,14 +4,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   subscribeToPassholders,
   subscribeToGtaTickets,
-  addPassholder,
-  deletePassholder,
   bulkImportPassholders,
   verifyAndAdmitTicket,
 } from '@/lib/samvitya';
 import { SamvityaPassHolder, GeneratedGtaTicket } from '@/types/samvitya';
 import CameraQrScanner from './CameraQrScanner';
-import Gta6SlotTimers from './Gta6SlotTimers';
 
 interface Gta6EventManagerProps {
   isAdmin?: boolean;
@@ -24,7 +21,7 @@ export default function Gta6EventManager({
   userEmail = '',
   userName = '',
 }: Gta6EventManagerProps) {
-  const [subTab, setSubTab] = useState<'overview' | 'checkin' | 'timers' | 'whitelist' | 'tickets'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'checkin' | 'whitelist' | 'tickets'>('overview');
   const [passholders, setPassholders] = useState<SamvityaPassHolder[]>([]);
   const [tickets, setTickets] = useState<GeneratedGtaTicket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -40,13 +37,6 @@ export default function Gta6EventManager({
   } | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
 
-  // Manual Add Form State
-  const [showAddModal, setShowAddModal] = useState<boolean>(false);
-  const [newEmail, setNewEmail] = useState<string>('');
-  const [newName, setNewName] = useState<string>('');
-  const [newRegNo, setNewRegNo] = useState<string>('');
-  const [newTxnId, setNewTxnId] = useState<string>('');
-  const [newPassType, setNewPassType] = useState<string>('SAMVITYA_FEST_PASS');
   const [actionLoading, setActionLoading] = useState<boolean>(false);
 
   // Bulk CSV Import State
@@ -93,14 +83,14 @@ export default function Gta6EventManager({
       if (searchKey.startsWith('{') && searchKey.endsWith('}')) {
         const parsed = JSON.parse(searchKey);
         searchKey =
+          parsed.reg ||
+          parsed.email ||
           parsed.ticketId ||
           parsed.tId ||
           parsed.code ||
-          parsed.reg ||
           parsed.id ||
           parsed.auth ||
           parsed.usr ||
-          parsed.email ||
           searchKey;
       }
     } catch {}
@@ -122,35 +112,6 @@ export default function Gta6EventManager({
     setIsCameraScannerOpen(false);
     setScannerInput(decodedText);
     await processTicketAdmission(decodedText);
-  };
-
-  // Add Single Passholder
-  const handleAddPassholder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEmail.trim()) return;
-
-    setActionLoading(true);
-    const ok = await addPassholder(
-      {
-        email: newEmail.trim().toLowerCase(),
-        name: newName.trim() || 'Participant',
-        regNumber: newRegNo.trim().toUpperCase(),
-        vtopTransactionId: newTxnId.trim() || 'VTOP-MANUAL',
-        passType: newPassType,
-      },
-      userEmail || 'admin@vrgc.club'
-    );
-
-    setActionLoading(false);
-    if (ok) {
-      setShowAddModal(false);
-      setNewEmail('');
-      setNewName('');
-      setNewRegNo('');
-      setNewTxnId('');
-    } else {
-      alert('Failed to add passholder. Check Firestore permissions.');
-    }
   };
 
   // Bulk CSV Import
@@ -290,18 +251,6 @@ export default function Gta6EventManager({
           </button>
 
           <button
-            onClick={() => setSubTab('timers')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-              subTab === 'timers'
-                ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-[0_0_20px_rgba(244,63,94,0.3)]'
-                : 'bg-white/5 hover:bg-white/10 text-slate-400'
-            }`}
-          >
-            <span className="material-symbols-outlined text-sm">timer</span>
-            <span>PS5 Slot Timers</span>
-          </button>
-
-          <button
             onClick={() => setSubTab('whitelist')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               subTab === 'whitelist'
@@ -329,13 +278,6 @@ export default function Gta6EventManager({
         {/* Action Buttons for Whitelist */}
         {isAdmin && subTab === 'whitelist' && (
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow"
-            >
-              <span className="material-symbols-outlined text-sm">person_add</span>
-              <span>Add Single</span>
-            </button>
             <button
               onClick={() => setShowBulkModal(true)}
               className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow"
@@ -536,14 +478,6 @@ export default function Gta6EventManager({
       )}
 
       {/* ── Sub-Tab 3: VTOP Whitelist ──────────────────────────────────── */}
-      {subTab === 'timers' && (
-        <Gta6SlotTimers
-          passholders={passholders}
-          userEmail={userEmail}
-          userName={userName}
-        />
-      )}
-
       {subTab === 'whitelist' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -576,13 +510,12 @@ export default function Gta6EventManager({
                     <th className="py-3 px-4">Reg Number</th>
                     <th className="py-3 px-4">VTOP Transaction</th>
                     <th className="py-3 px-4">Pass Type</th>
-                    {isAdmin && <th className="py-3 px-4 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {filteredHolders.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500 italic">
+                      <td colSpan={6} className="py-8 text-center text-slate-500 italic">
                         No passholders found. Click &quot;Import VTOP CSV&quot; to bulk add confirmed buyers.
                       </td>
                     </tr>
@@ -599,21 +532,6 @@ export default function Gta6EventManager({
                             {p.passType}
                           </span>
                         </td>
-                        {isAdmin && (
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              onClick={() => {
-                                if (p.id && confirm(`Remove ${p.email} from GTA 6 whitelist?`)) {
-                                  deletePassholder(p.id);
-                                }
-                              }}
-                              className="text-rose-400 hover:text-rose-300 cursor-pointer p-1"
-                              title="Delete passholder"
-                            >
-                              <span className="material-symbols-outlined text-sm">delete</span>
-                            </button>
-                          </td>
-                        )}
                       </tr>
                     ))
                   )}
@@ -702,85 +620,6 @@ export default function Gta6EventManager({
                 </tbody>
               </table>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Modal: Add Single Passholder ────────────────────────────── */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-[#140626] border border-purple-500/30 rounded-3xl p-6 sm:p-8 max-w-md w-full space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="text-lg font-bold text-white">Whitelist Participant</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-white">
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-
-            <form onSubmit={handleAddPassholder} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-purple-300 mb-1">COLLEGE EMAIL *</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="student@vitbhopal.ac.in"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  className="w-full bg-black/50 border border-purple-500/30 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-purple-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-purple-300 mb-1">PARTICIPANT NAME</label>
-                <input
-                  type="text"
-                  placeholder="Full Name"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  className="w-full bg-black/50 border border-purple-500/30 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-purple-400"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-purple-300 mb-1">REG NUMBER</label>
-                  <input
-                    type="text"
-                    placeholder="23BCE10001"
-                    value={newRegNo}
-                    onChange={(e) => setNewRegNo(e.target.value)}
-                    className="w-full bg-black/50 border border-purple-500/30 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-purple-400 uppercase font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-purple-300 mb-1">VTOP TXN ID</label>
-                  <input
-                    type="text"
-                    placeholder="VTOP-12345"
-                    value={newTxnId}
-                    onChange={(e) => setNewTxnId(e.target.value)}
-                    className="w-full bg-black/50 border border-purple-500/30 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-purple-400 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-xl bg-white/5 text-slate-300 text-xs font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow"
-                >
-                  {actionLoading ? 'Saving...' : 'Add to Whitelist'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
