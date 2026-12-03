@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   deleteDoc,
@@ -165,66 +166,156 @@ export async function verifyAndAdmitTicket(
 }> {
   const cleanQuery = ticketQueryStr.trim();
   if (!cleanQuery) {
-    return { success: false, message: 'Please enter or scan a valid Ticket ID or Verification Code.' };
+    return { success: false, message: 'Please enter or scan a valid Ticket ID, Reg No, or QR Code.' };
   }
 
+  const cleanUpper = cleanQuery.toUpperCase();
+  const cleanLower = cleanQuery.toLowerCase();
+
   try {
-    // 1. Direct doc lookup by ticketId
-    const directRef = doc(db, GTA6_TICKETS_COLLECTION, cleanQuery);
     const ticketsCol = collection(db, GTA6_TICKETS_COLLECTION);
 
-    // Try finding by ticketId first
-    let foundDoc: any = null;
-    const directSnap = await getDocs(query(ticketsCol, where('ticketId', '==', cleanQuery)));
+    // 1. Check gta6_event_tickets by direct doc ID, ticketId, verificationCode, regNumber, partnerRegNumber, or vtopTransactionId
+    let foundDoc: { id: string; data: () => Record<string, unknown> } | null = null;
+    const directSnap = await getDoc(doc(db, GTA6_TICKETS_COLLECTION, cleanQuery));
+    if (directSnap.exists()) {
+      foundDoc = directSnap;
+    }
 
-    if (!directSnap.empty) {
-      foundDoc = directSnap.docs[0];
-    } else {
-      // Try finding by verificationCode (e.g. VCPD-123456)
-      const codeSnap = await getDocs(query(ticketsCol, where('verificationCode', '==', cleanQuery.toUpperCase())));
-      if (!codeSnap.empty) {
-        foundDoc = codeSnap.docs[0];
-      } else {
-        // Try finding by student regNumber
-        const regSnap = await getDocs(query(ticketsCol, where('regNumber', '==', cleanQuery.toUpperCase())));
-        if (!regSnap.empty) {
-          foundDoc = regSnap.docs[0];
+    if (!foundDoc) {
+      const queries = [
+        query(ticketsCol, where('ticketId', '==', cleanQuery)),
+        query(ticketsCol, where('verificationCode', '==', cleanUpper)),
+        query(ticketsCol, where('regNumber', '==', cleanUpper)),
+        query(ticketsCol, where('partnerRegNumber', '==', cleanUpper)),
+        query(ticketsCol, where('vtopTransactionId', '==', cleanQuery)),
+      ];
+      for (const q of queries) {
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          foundDoc = snap.docs[0];
+          break;
         }
       }
     }
 
-    if (!foundDoc) {
+    if (foundDoc) {
+      const ticketData = foundDoc.data() as unknown as GeneratedGtaTicket;
+
+      if (ticketData.verifiedAtVenue) {
+        return {
+          success: false,
+          alreadyAdmitted: true,
+          ticket: ticketData,
+          message: `⚠️ ALREADY ADMITTED! This pass was scanned on ${ticketData.admittedAt ? new Date(ticketData.admittedAt).toLocaleTimeString() : 'earlier'} by ${ticketData.admittedBy || 'crew'}.`,
+        };
+      }
+
+      const updatePayload = {
+        verifiedAtVenue: true,
+        admittedAt: new Date().toISOString(),
+        admittedBy: crewEmail,
+        updatedAt: serverTimestamp(),
+      };
+
+      await updateDoc(doc(db, GTA6_TICKETS_COLLECTION, foundDoc.id), updatePayload);
+
       return {
-        success: false,
-        message: `No GTA 6 ticket found matching "${cleanQuery}". Confirm attendee has claimed on vrgc.live.`,
+        success: true,
+        ticket: { ...ticketData, ...updatePayload },
+        message: `✓ ADMITTED: ${ticketData.userName} (${ticketData.regNumber}) admitted to GTA VI Arena!`,
       };
     }
 
-    const ticketData = foundDoc.data() as GeneratedGtaTicket;
+    // 2. Fallback: look up in samvitya_passholders (for passes generated directly from whitelist on vrgc.live)
+    const buyersSnap = await getDocs(collection(db, SAMVITYA_BUYERS_COLLECTION));
+    const matchedBuyer = buyersSnap.docs.find((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const candidates = [
+        d.id,
+        data.regNumber,
+        data.partnerRegNumber,
+        data.vtopTransactionId,
+        data.email,
+        data.partnerEmail,
+      ]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim());
 
-    if (ticketData.verifiedAtVenue) {
+      return candidates.some(
+        (c) => c === cleanQuery || c.toUpperCase() === cleanUpper || c.toLowerCase() === cleanLower
+      );
+    });
+
+    if (!matchedBuyer) {
+      return {
+        success: false,
+        message: `No GTA 6 ticket or passholder found matching "${cleanQuery}". Check Reg No, Ticket ID, or VTOP Whitelist.`,
+      };
+    }
+
+    const buyer = matchedBuyer.data() as Record<string, unknown>;
+    const regNo = String(buyer.regNumber || '').trim().toUpperCase();
+    const ticketId = String(buyer.vtopTransactionId || regNo || matchedBuyer.id).trim();
+    const nowIso = new Date().toISOString();
+
+    const newTicket: GeneratedGtaTicket = {
+      ticketId,
+      userEmail: String(buyer.email || '').trim().toLowerCase(),
+      userName: String(buyer.name || 'Student').trim(),
+      regNumber: regNo || String(buyer.email || '').trim(),
+      vtopTransactionId: String(buyer.vtopTransactionId || 'VTOP Verified').trim(),
+      eventTitle: 'Grand Theft Auto VI — SamVITya 2026',
+      venue: 'Gaming Lab LC-005',
+      issuedAt: nowIso,
+      slotTime: [buyer.slotNumber ? `Slot #${buyer.slotNumber}` : '', buyer.slotDate || '', buyer.slotTime || '']
+        .filter(Boolean)
+        .join(' • ') || 'Assigned at Check-In',
+      category: String(buyer.passType || 'Solo').trim(),
+      qrPayload: '',
+      verificationCode: regNo || ticketId,
+      verifiedAtVenue: true,
+      admittedAt: nowIso,
+      admittedBy: crewEmail,
+    };
+
+    const ticketDocId = (regNo || ticketId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const existingAutoDoc = await getDoc(doc(db, GTA6_TICKETS_COLLECTION, ticketDocId));
+    if (existingAutoDoc.exists() && existingAutoDoc.data()?.verifiedAtVenue) {
+      const existingData = existingAutoDoc.data() as GeneratedGtaTicket;
       return {
         success: false,
         alreadyAdmitted: true,
-        ticket: ticketData,
-        message: `⚠️ ALREADY ADMITTED! This pass was scanned on ${ticketData.admittedAt ? new Date(ticketData.admittedAt).toLocaleTimeString() : 'earlier'} by ${ticketData.admittedBy || 'crew'}.`,
+        ticket: existingData,
+        message: `⚠️ ALREADY ADMITTED! This pass was scanned on ${existingData.admittedAt ? new Date(existingData.admittedAt).toLocaleTimeString() : 'earlier'} by ${existingData.admittedBy || 'crew'}.`,
       };
     }
 
-    // Mark as admitted
-    const updatePayload = {
-      verifiedAtVenue: true,
-      admittedAt: new Date().toISOString(),
-      admittedBy: crewEmail,
+    await setDoc(doc(db, GTA6_TICKETS_COLLECTION, ticketDocId), {
+      ...newTicket,
+      ps5Allotted: buyer.ps5Allotted || '',
+      partnerName: buyer.partnerName || '',
+      partnerRegNumber: buyer.partnerRegNumber || '',
       updatedAt: serverTimestamp(),
-    };
+    });
 
-    await updateDoc(doc(db, GTA6_TICKETS_COLLECTION, foundDoc.id), updatePayload);
+    // Best-effort mark checkedIn on passholder (succeeds for Admins; skipped silently for non-admin crew)
+    try {
+      await updateDoc(doc(db, SAMVITYA_BUYERS_COLLECTION, matchedBuyer.id), {
+        checkedIn: true,
+        checkedInAt: nowIso,
+        checkedInBy: crewEmail,
+      });
+    } catch {
+      // Non-admin club members cannot write to samvitya_passholders; gta6_event_tickets record is saved
+    }
 
+    const ps5Note = buyer.ps5Allotted ? ` • ${buyer.ps5Allotted}` : '';
+    const slotNote = buyer.slotNumber ? ` • Slot #${buyer.slotNumber}` : '';
     return {
       success: true,
-      ticket: { ...ticketData, ...updatePayload },
-      message: `✓ ADMITTED: ${ticketData.userName} (${ticketData.regNumber}) admitted to GTA VI Arena!`,
+      ticket: newTicket,
+      message: `✓ ADMITTED: ${newTicket.userName} (${newTicket.regNumber})${ps5Note}${slotNote} admitted to GTA VI Arena!`,
     };
   } catch (err: any) {
     console.error('Error admitting ticket:', err);

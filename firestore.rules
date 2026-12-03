@@ -184,6 +184,10 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /samvitya_ps5_timers/{timerId} {
+      allow read, write: if isActiveMember();
+    }
+
     // =========================================================================
     // 6. Candidate Referrals
     // =========================================================================

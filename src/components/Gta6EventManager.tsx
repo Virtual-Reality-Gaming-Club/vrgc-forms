@@ -11,6 +11,7 @@ import {
 } from '@/lib/samvitya';
 import { SamvityaPassHolder, GeneratedGtaTicket } from '@/types/samvitya';
 import CameraQrScanner from './CameraQrScanner';
+import Gta6SlotTimers from './Gta6SlotTimers';
 
 interface Gta6EventManagerProps {
   isAdmin?: boolean;
@@ -23,7 +24,7 @@ export default function Gta6EventManager({
   userEmail = '',
   userName = '',
 }: Gta6EventManagerProps) {
-  const [subTab, setSubTab] = useState<'overview' | 'checkin' | 'whitelist' | 'tickets'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'checkin' | 'timers' | 'whitelist' | 'tickets'>('overview');
   const [passholders, setPassholders] = useState<SamvityaPassHolder[]>([]);
   const [tickets, setTickets] = useState<GeneratedGtaTicket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -86,12 +87,21 @@ export default function Gta6EventManager({
     setIsScanning(true);
     setScanResult(null);
 
-    // If QR payload is raw JSON, extract tId or usr
+    // If QR payload is raw JSON, extract ticketId, code, reg, id, or email
     let searchKey = inputStr.trim();
     try {
       if (searchKey.startsWith('{') && searchKey.endsWith('}')) {
         const parsed = JSON.parse(searchKey);
-        searchKey = parsed.tId || parsed.auth || parsed.usr || searchKey;
+        searchKey =
+          parsed.ticketId ||
+          parsed.tId ||
+          parsed.code ||
+          parsed.reg ||
+          parsed.id ||
+          parsed.auth ||
+          parsed.usr ||
+          parsed.email ||
+          searchKey;
       }
     } catch {}
 
@@ -277,6 +287,18 @@ export default function Gta6EventManager({
           >
             <span className="material-symbols-outlined text-sm">qr_code_scanner</span>
             <span>Check-in Scanner</span>
+          </button>
+
+          <button
+            onClick={() => setSubTab('timers')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+              subTab === 'timers'
+                ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-[0_0_20px_rgba(244,63,94,0.3)]'
+                : 'bg-white/5 hover:bg-white/10 text-slate-400'
+            }`}
+          >
+            <span className="material-symbols-outlined text-sm">timer</span>
+            <span>PS5 Slot Timers</span>
           </button>
 
           <button
@@ -514,6 +536,14 @@ export default function Gta6EventManager({
       )}
 
       {/* ── Sub-Tab 3: VTOP Whitelist ──────────────────────────────────── */}
+      {subTab === 'timers' && (
+        <Gta6SlotTimers
+          passholders={passholders}
+          userEmail={userEmail}
+          userName={userName}
+        />
+      )}
+
       {subTab === 'whitelist' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
