@@ -355,3 +355,57 @@ export async function verifyAndAdmitTicket(
     };
   }
 }
+
+export async function markPassholderAbsent(
+  holder: SamvityaPassHolder,
+  absent: boolean,
+  crewEmail: string
+): Promise<boolean> {
+  try {
+    const regNo = String(holder.regNumber || '').trim().toUpperCase();
+    const email = String(holder.email || '').trim().toLowerCase();
+    const ticketId = String(holder.vtopTransactionId || regNo || holder.id || '').trim();
+    const ticketDocId = (regNo || ticketId || email).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const nowIso = new Date().toISOString();
+
+    await setDoc(
+      doc(db, GTA6_TICKETS_COLLECTION, ticketDocId),
+      {
+        ticketId: ticketId || ticketDocId,
+        userEmail: email,
+        userName: holder.name || 'Student',
+        regNumber: regNo || email,
+        vtopTransactionId: holder.vtopTransactionId || 'VTOP Verified',
+        eventTitle: 'Grand Theft Auto VI — SamVITya 2026',
+        venue: 'Gaming Lab LC-005',
+        issuedAt: nowIso,
+        slotTime: 'Assigned at Check-In',
+        category: holder.passType || 'Solo',
+        qrPayload: '',
+        verificationCode: regNo || ticketId || ticketDocId,
+        verifiedAtVenue: false,
+        attendanceStatus: absent ? 'absent' : 'pending',
+        markedAbsentAt: absent ? nowIso : null,
+        markedAbsentBy: absent ? crewEmail : null,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (holder.id) {
+      try {
+        await updateDoc(doc(db, SAMVITYA_BUYERS_COLLECTION, holder.id), {
+          absent,
+          attendanceStatus: absent ? 'absent' : 'pending',
+        });
+      } catch {
+        // Non-admin club members cannot write to samvitya_passholders; gta6_event_tickets record is saved
+      }
+    }
+
+    return true;
+  } catch (err) {
+    console.error('Error marking passholder absent:', err);
+    return false;
+  }
+}

@@ -6,6 +6,7 @@ import {
   subscribeToGtaTickets,
   bulkImportPassholders,
   verifyAndAdmitTicket,
+  markPassholderAbsent,
 } from '@/lib/samvitya';
 import { SamvityaPassHolder, GeneratedGtaTicket } from '@/types/samvitya';
 import CameraQrScanner from './CameraQrScanner';
@@ -510,30 +511,78 @@ export default function Gta6EventManager({
                     <th className="py-3 px-4">Reg Number</th>
                     <th className="py-3 px-4">VTOP Transaction</th>
                     <th className="py-3 px-4">Pass Type</th>
+                    <th className="py-3 px-4 text-right">Attendance</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {filteredHolders.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500 italic">
+                      <td colSpan={7} className="py-8 text-center text-slate-500 italic">
                         No passholders found. Click &quot;Import VTOP CSV&quot; to bulk add confirmed buyers.
                       </td>
                     </tr>
                   ) : (
-                    filteredHolders.map((p, idx) => (
-                      <tr key={p.id || idx} className="hover:bg-white/5 transition-all">
-                        <td className="py-3 px-4 font-mono text-slate-500">{idx + 1}</td>
-                        <td className="py-3 px-4 font-bold text-white">{p.name}</td>
-                        <td className="py-3 px-4 font-mono text-purple-300">{p.email}</td>
-                        <td className="py-3 px-4 font-mono text-cyan-300 font-bold">{p.regNumber || '—'}</td>
-                        <td className="py-3 px-4 font-mono text-slate-400">{p.vtopTransactionId || 'VTOP-PASS'}</td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-900/60 text-purple-200 border border-purple-500/30">
-                            {p.passType}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                    filteredHolders.map((p, idx) => {
+                      const regUpper = (p.regNumber || '').trim().toUpperCase();
+                      const emailLower = (p.email || '').trim().toLowerCase();
+                      const matchedTicket = tickets.find(
+                        (t) =>
+                          (regUpper && (t.regNumber || '').trim().toUpperCase() === regUpper) ||
+                          (emailLower && (t.userEmail || '').trim().toLowerCase() === emailLower)
+                      );
+                      const isAdmitted = Boolean(matchedTicket?.verifiedAtVenue);
+                      const isAbsent =
+                        !isAdmitted &&
+                        ((matchedTicket as unknown as { attendanceStatus?: string })?.attendanceStatus === 'absent' ||
+                          (p as unknown as { absent?: boolean })?.absent === true);
+
+                      return (
+                        <tr key={p.id || idx} className="hover:bg-white/5 transition-all">
+                          <td className="py-3 px-4 font-mono text-slate-500">{idx + 1}</td>
+                          <td className="py-3 px-4 font-bold text-white">{p.name}</td>
+                          <td className="py-3 px-4 font-mono text-purple-300">{p.email}</td>
+                          <td className="py-3 px-4 font-mono text-cyan-300 font-bold">{p.regNumber || '—'}</td>
+                          <td className="py-3 px-4 font-mono text-slate-400">{p.vtopTransactionId || 'VTOP-PASS'}</td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-900/60 text-purple-200 border border-purple-500/30">
+                              {p.passType}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {isAdmitted ? (
+                              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                Admitted
+                              </span>
+                            ) : isAbsent ? (
+                              <div className="inline-flex items-center gap-2">
+                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                                  Absent
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void markPassholderAbsent(p, false, userEmail || 'crew@vrgc.club')
+                                  }
+                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-white/10 hover:bg-white/15 text-slate-300 cursor-pointer"
+                                >
+                                  Undo
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void markPassholderAbsent(p, true, userEmail || 'crew@vrgc.club')
+                                }
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer transition"
+                              >
+                                Mark Absent
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
