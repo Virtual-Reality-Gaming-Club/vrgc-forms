@@ -16,10 +16,7 @@ import {
   EVENT_STATUS_OPTIONS,
 } from '@/types/events';
 import SpecularButton from './SpecularButton';
-import Gta6EventManager from './Gta6EventManager';
 import GeneralScannerModal from './GeneralScannerModal';
-import SquadAllotmentModal from './SquadAllotmentModal';
-import CodeHeistEntriesManager from './CodeHeistEntriesManager';
 import { useAuth } from '@/lib/auth-context';
 
 // Helper to normalize image links (converts Imgur gallery or page URLs to direct image URLs)
@@ -64,12 +61,10 @@ export default function Events({
   const [selectedCategory, setSelectedCategory] = useState<EventType | 'All'>('All');
   const [selectedStatus, setSelectedStatus] = useState<EventStatus | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'events' | 'gta6' | 'codeheist'>('events');
 
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isGeneralScannerOpen, setIsGeneralScannerOpen] = useState<boolean>(false);
-  const [isSquadAllotmentOpen, setIsSquadAllotmentOpen] = useState<boolean>(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [savingEvent, setSavingEvent] = useState<boolean>(false);
 
@@ -297,23 +292,13 @@ export default function Events({
         {(isAdmin || canOperateScanner) && (
           <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
             {canOperateScanner && (
-              <>
-                <SpecularButton
-                  onClick={() => setIsSquadAllotmentOpen(true)}
-                  className="flex-1 sm:flex-none justify-center !px-4 sm:!px-5 !py-3 sm:!py-3.5 !rounded-2xl !bg-amber-600 hover:!bg-amber-500 !text-white !font-black !text-xs !tracking-wider !uppercase shadow-[0_0_25px_rgba(245,158,11,0.3)] flex items-center gap-2"
-                >
-                  <span className="material-symbols-outlined text-base">groups</span>
-                  <span>Squad Allotment</span>
-                </SpecularButton>
-
-                <SpecularButton
-                  onClick={() => setIsGeneralScannerOpen(true)}
-                  className="flex-1 sm:flex-none justify-center !px-4 sm:!px-5 !py-3 sm:!py-3.5 !rounded-2xl !bg-emerald-600 hover:!bg-emerald-500 !text-white !font-black !text-xs !tracking-wider !uppercase shadow-[0_0_25px_rgba(16,185,129,0.35)] flex items-center gap-2"
-                >
+              <SpecularButton
+                onClick={() => setIsGeneralScannerOpen(true)}
+                className="flex-1 sm:flex-none justify-center !px-4 sm:!px-5 !py-3 sm:!py-3.5 !rounded-2xl !bg-emerald-600 hover:!bg-emerald-500 !text-white !font-black !text-xs !tracking-wider !uppercase shadow-[0_0_25px_rgba(16,185,129,0.35)] flex items-center gap-2"
+              >
                   <span className="material-symbols-outlined text-base">qr_code_scanner</span>
                   <span>QR Scanner</span>
                 </SpecularButton>
-              </>
             )}
 
             {isAdmin && (
@@ -329,58 +314,8 @@ export default function Events({
         )}
       </div>
 
-      {/* Main Tabs Navigation (All Events vs Samvitya GTA 6) */}
-      <div className="flex items-center gap-2 sm:gap-3 p-1.5 bg-[#0f051c]/90 border border-purple-500/25 rounded-2xl w-full sm:w-fit overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('events')}
-          className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'events'
-              ? 'bg-purple-600 text-white shadow-[0_0_20px_rgba(168,85,247,0.4)]'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <span className="material-symbols-outlined text-base">calendar_month</span>
-          <span>Public Events ({events.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('gta6')}
-          className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'gta6'
-              ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-[0_0_25px_rgba(244,63,94,0.4)]'
-              : 'text-rose-300/80 hover:text-rose-200 hover:bg-rose-950/30'
-          }`}
-        >
-          <span className="material-symbols-outlined text-base text-rose-400">sports_esports</span>
-          <span>Samvitya: GTA VI Hub</span>
-          <span className="px-1.5 py-0.5 rounded text-[9px] bg-rose-500/30 text-rose-200 border border-rose-500/40 font-mono">
-            GATE
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('codeheist')}
-          className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'codeheist'
-              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-[0_0_25px_rgba(16,185,129,0.4)]'
-              : 'text-emerald-300/80 hover:text-emerald-200 hover:bg-emerald-950/30'
-          }`}
-        >
-          <span className="material-symbols-outlined text-base text-emerald-400">groups</span>
-          <span>Code Heist Entries</span>
-        </button>
-      </div>
-
-      {/* If GTA 6 Tab is active, render Gta6EventManager */}
-      {activeTab === 'gta6' && (
-        <Gta6EventManager isAdmin={isAdmin} userEmail={userEmail} userName={userName} />
-      )}
-
-      {/* If Code Heist Tab is active, render CodeHeistEntriesManager */}
-      {activeTab === 'codeheist' && <CodeHeistEntriesManager />}
-
       {/* Standard Events Flow */}
-      {activeTab === 'events' && (
+      {(
         <>
 
       {/* Metrics Bar */}
@@ -640,10 +575,6 @@ export default function Events({
       )}
 
       {/* Create / Edit Event Modal */}
-      {isSquadAllotmentOpen && (
-        <SquadAllotmentModal onClose={() => setIsSquadAllotmentOpen(false)} />
-      )}
-
       {isGeneralScannerOpen && (
         <GeneralScannerModal
           onClose={() => setIsGeneralScannerOpen(false)}

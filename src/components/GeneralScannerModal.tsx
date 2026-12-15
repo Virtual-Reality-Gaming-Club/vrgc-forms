@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { collection, doc, getDoc, getDocs, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { verifyAndAdmitTicket } from '@/lib/samvitya';
 import CameraQrScanner from './CameraQrScanner';
 
 interface CodeHeistMember {
@@ -102,25 +101,10 @@ export default function GeneralScannerModal({ onClose, userEmail }: GeneralScann
         return;
       }
 
-      // 2. Check if it's a GTA VI / Samvitya ticket
-      const samvityaKey =
-        (parsed?.tId as string) ||
-        (parsed?.auth as string) ||
-        (parsed?.usr as string) ||
-        trimmed;
-
-      const res = await verifyAndAdmitTicket(samvityaKey, userEmail || 'crew@vrgc.club');
-      if (res.success) {
-        setStatusMsg({
-          text: `Admitted: ${res.message || samvityaKey}`,
-          type: 'success',
-        });
-      } else {
-        setStatusMsg({
-          text: res.message || `Decoded QR: ${trimmed}`,
-          type: 'info',
-        });
-      }
+      setStatusMsg({
+        text: `Decoded QR: ${trimmed}`,
+        type: 'info',
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to process QR code.';
       setStatusMsg({ text: msg, type: 'error' });
